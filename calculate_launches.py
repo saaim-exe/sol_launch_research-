@@ -13,6 +13,10 @@ import webbrowser
 data_queue = asyncio.Queue()
 ndata_queue = asyncio.Queue() 
 
+WS_TIMEOUT = 5
+ASYNC_SLEEP = 1
+
+
 
 # websocket handler 
 
@@ -29,7 +33,7 @@ async def websocket_listener():
                 async with session.ws_connect("wss://api.dexscreener.com/token-profiles/latest/v1", headers=headers) as ws: 
                     print("Connected to Dexscreener API")
                     while True: 
-                        msg = await ws.receive() 
+                        msg = await asyncio.wait_for(ws.receive(), timeout=WS_TIMEOUT)
 
                         match msg.type: 
                             case aiohttp.WSMsgType.TEXT: 
@@ -60,8 +64,8 @@ async def websocket_listener():
                             case aiohttp.WSMsgType.CLOSED | aiohttp.WSMsgType.ERROR: 
                                 break 
         except (aiohttp.ClientError, asyncio.TimeoutError) as e: 
-            print(f"Dexscreener Connection Lost {e}, Retrying in 5 seconds...")
-            await asyncio.sleep(5)
+            print(f"Dexscreener Connection Lost {e}, Retrying in {ASYNC_SLEEP} second...")
+            await asyncio.sleep(ASYNC_SLEEP) 
             
 
 # fetch all the metrics / data (REST API)
@@ -69,37 +73,48 @@ async def websocket_listener():
 async def fetch_pair_data(): 
     chainId = "solana"
 
-    client = httpx.AsyncClient() 
+    client = httpx.AsyncClient(timeout=WS_TIMEOUT) 
     try: 
+        
         while True: 
         
             try: 
-
                 address = await data_queue.get()
-
-                response = await client.get(
-                        f"https://api.dexscreener.com/token-pairs/v1/{chainId}/{address}",
-                        headers={"Accept":"*/*"},)
                 
+                #
+                ##response = await client.get(
+                ##        f"https://api.dexscreener.com/token-pairs/v1/{chainId}/{address}",
+                ##        headers={"Accept":"*/*"},)
+                
+                response = await asyncio.wait_for(client.get(
+                        f"https://api.dexscreener.com/token-pairs/v1/{chainId}/{address}",
+                        headers={"Accept":"*/*"},), timeout=WS_TIMEOUT)
+
+
                 response.raise_for_status()
 
                 data = response.json()
 
                 # transform data 
 
-                processed_data = await process_token_data(data)
+                processed_data = process_token_data(data)
 
                 #normalize data
                 # calculate metric data and add to ndata
 
                 ndata = await normalize_data(processed_data)
-                ndata = await calculate_metrics(ndata)
+                
+                ##print(f"processed {len(ndata)} rows")
+                ##
+                #print(ndata.to_string())
+                #print(ndata.columns.tolist())
+
+                ndata = calculate_metrics(ndata)
  
                 await ndata_queue.put(ndata)
+                
 
                 print(json.dumps(processed_data, indent=4))
-
-                data_queue.task_done()
 
             except Exception as e: 
                 print(f"Error fetching Data: {e}")
@@ -111,8 +126,7 @@ async def fetch_pair_data():
             await client.aclose()
 
 
-
-async def process_token_data(data): 
+def process_token_data(data): 
 
     valid_pairs = [] 
 
@@ -136,14 +150,16 @@ async def process_token_data(data):
                 for keys in info_keys_remove: 
                     info_dict.pop(keys, None)
 
-            ## remove website data 
+
+            """ remove website data 
             websites_dict = pair.get("info").get("websites")            
             if isinstance(websites_dict, dict): 
                 websites_keys_remove = ["url", "label"]
 
                 for keys in websites_keys_remove: 
                     websites_dict.pop(keys, None)
-
+            """
+            
             # convert unix timestamps 
             ms_time =  pair.get("pairCreatedAt")
 
@@ -208,9 +224,12 @@ async def normalize_data(data):
 
 def calculate_metrics(df):
 
+    if df.empty:
+        return df 
+
     try: 
         ## liquidity mcap ratio   
-        df["liq_pct_mcap"] = df["liquidityusd"] / df["marketCap"]
+        df["liq_pct_mcap"] = df["liquidity.usd"] / df["marketCap"]
 
         ## fdv mcap ratio 
         df["fdv_pct_mcap"] = df["fdv"] / df["marketCap"]
@@ -219,14 +238,14 @@ def calculate_metrics(df):
 
         for tf, factor in scaling.items(): 
             ## buy sell ratios 
-            df[f"buy_sell_ratio_{tf}"] = df["txns{tf}buys"] / df[f"txns{tf}sells"].clip(lower=1e-9)  ## no division by zero, but if 0 sells then ratio will be massive (implying no sells in 5m, but we need non-zero for models in the future) 
+            df[f"buy_sell_ratio_{tf}"] = df[f"txns.{tf}.buys"] / df[f"txns.{tf}.sells"].clip(lower=1e-9)  ## no division by zero, but if 0 sells then ratio will be massive (implying no sells in 5m, but we need non-zero for models in the future) 
             
             ## volume liquidity ratio 
             ## we scale the timeframes so that different tf ratios are comparable for the volumes (when we put into future models that is...)
 
-            scaled_volume = df[f"volume{tf}"] * factor
+            scaled_volume = df[f"volume.{tf}"] * factor
 
-            df[f"volume_liq_ratio_{tf}"] = scaled_volume / df["liquidityusd"].clip(lower=1e-9)
+            df[f"volume_liq_ratio_{tf}"] = scaled_volume / df["liquidity.usd"].clip(lower=1e-9)
 
         ## age created (minutes/hours)
         now_utc = datetime.datetime.now(datetime.timezone.utc)
@@ -234,13 +253,16 @@ def calculate_metrics(df):
         age_timedelta = now_utc - created_utc
 
         df["ageMinutes"] = (age_timedelta.dt.total_seconds() // 60).astype(int)
+    
+        return df 
     except Exception as e: 
         print(f"Error calculating metrics {e}")
+        return None 
     
 
-async def periodic_update_loop(data): 
+#async def periodic_update_loop(data): 
 ## updates data with fresh data from websocket/rest apis 
-
+## requires snapshot 
 
 
 #async def save_to_databse(): 
@@ -261,6 +283,7 @@ async def main():
         return_exceptions=True
     )
     
+
     for result in results: 
         if isinstance(result, Exception): 
             print(f"Task Crash Detected: {result}")
@@ -268,3 +291,4 @@ async def main():
 
 if __name__ == "__main__": 
     asyncio.run(main())
+    
