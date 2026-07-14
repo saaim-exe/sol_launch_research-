@@ -1,0 +1,88 @@
+## virtual environment activation (from powershell)
+
+(if ever needed to recreate venv use -> py -m venv venv (locates window python interpreter)
+
+ 
+1. give PS permission to run activation scripts (if needed)  
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+2. run activation command 
+. .\venv\Scripts\Activate.ps1
+
+
+TODO 
+---- 
+finish reference 
+
+
+
+
+quick rundown... 
+
+async producer conusmer pipeline 
+
+websocket stream that connects to new pair adresses (new token pairs) -> grab metadata (pairadress) -> fetch full data (eg. liquidity, mcap, volume, txns, etc..) -> 
+write observations as time-stamped snapshots (dont overwrite old rows) -> analyze (compute metrics like liquidity % survival, drawdown, holder growth etc..)
+
+Token 
+----- 
+token_adress
+symbol 
+name 
+
+Pair 
+-----
+pair_adress 
+token_adress
+dex 
+quote_taken 
+
+Snapshot 
+-----
+pair_adress 
+timestamp 
+mcap 
+liquidity
+volume 
+txns 
+
+pipeline 
+-----
+
+DexScreener WebSocket
+
+↓
+
+"New pair!"
+
+↓
+
+Listener
+
+↓
+
+REST API
+
+↓
+
+Full market data
+
+↓
+
+Database
+
+then later
+-----
+
+Timer
+
+↓
+
+REST API
+
+↓
+
+Updated market data
+
+↓
+
+Database
