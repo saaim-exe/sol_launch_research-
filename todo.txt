@@ -2,20 +2,6 @@
 NATURE OF JSON OUTPUT: 
 LIST OF DICTS (each dict represents a token)
 
-
-
-issue 1: 
-if token has no liqudity we are just completely removing the entry? 
-issue 2:
-the stream is not holding for long... (not sure if this is a request limit issue... )
-
-
-current tasks: 
-- drop all entries not neccesary for the database // image url, header, opengraph, keep socials 
-
-- next task (before we worry about issues above) 
-- calculate metrics as we discussed previously... 
-
 current metrics: 
 - liqudity_pct_mcap = liquidity / marketCap 
 - buy_sell_ratio_5m = buys5m / max(sells5m, 1)
@@ -25,15 +11,14 @@ current metrics:
 - fdv_marketcap_ratio = fdv / marketCap 
 
 
-- periodic update loop, which constantly updates our information ensuring things are up to date 
-then we can calculate things like: 
-//how liquidity changed over time
-//peak market cap
-//max drawdown
-//whether volume died after launch
-//whether a token survived 24 hours
+TASKS TODAY 
+---- 
+- postgres connection still not working, fix the df that is being sent to the db (normalization / column issue)
+- connect to streamlit and create a visual interface for our data 
 
-current issue 
-- one row per pair 
-snapshost table (what we need)
-- many rows per pair 
+
+
+
+
+
+
